@@ -65,7 +65,17 @@ def pubblica(p, tok, uid):
     attendi(cid, tok)
     return chiama("POST", f"/{uid}/media_publish", tok, creation_id=cid)["id"]
 
+def in_scadenza():
+    ora = dt.datetime.now(dt.timezone.utc)
+    for d in os.listdir("coda"):
+        pj = os.path.join("coda", d, "post.json")
+        if os.path.exists(pj) and not os.path.exists(f"fatti/{d}.json") and dt.datetime.fromisoformat(json.load(open(pj))["quando"]) <= ora:
+            return True
+    return False
+
 def main():
+    if MODO == "pubblica" and not in_scadenza():
+        print("Nessun post da pubblicare adesso."); return
     tok = token()
     me = chiama("GET", "/me", tok, fields="user_id,username")
     uid = me["user_id"]
