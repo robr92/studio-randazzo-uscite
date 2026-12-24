@@ -1,0 +1,33 @@
+name: Pubblica su Instagram
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+    - cron: "0 6 * * 1"   # lunedì: rinnovo del collegamento
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "prova = controlla il collegamento senza pubblicare"
+        default: prova
+        type: choice
+        options: [prova, pubblica, rinnova]
+permissions:
+  contents: write
+concurrency: pubblica
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Esegui
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_KEY: ${{ secrets.IG_KEY }}
+          MODO: ${{ github.event.inputs.modo || (github.event.schedule == '0 6 * * 1' && 'rinnova') || 'pubblica' }}
+        run: python3 pubblica.py
+      - name: Salva lo stato
+        run: |
+          git config user.name "studio-randazzo-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A fatti token.enc 2>/dev/null || true
+          git diff --cached --quiet || (git commit -m "Stato uscite" && git push)
