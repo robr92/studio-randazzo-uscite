@@ -114,8 +114,11 @@ def main():
             print(f"{d}: saltato, oltre 12 ore di ritardo"); errori += 1; continue
         try:
             mid = pubblica(p, tok, uid)
-            perm = chiama("GET", f"/{mid}", tok, fields="permalink").get("permalink", "")
-            json.dump({"id": d, "esito": "pubblicato", "media": mid, "link": perm, "alle": ora.isoformat()}, open(f"fatti/{d}.json", "w"))
+            esito = {"id": d, "esito": "pubblicato", "media": mid, "alle": dt.datetime.now(dt.timezone.utc).isoformat()}
+            json.dump(esito, open(f"fatti/{d}.json", "w"))  # segnato subito: mai una seconda uscita
+            try: esito["link"] = chiama("GET", f"/{mid}", tok, fields="permalink").get("permalink", "")
+            except Exception: esito["link"] = ""
+            json.dump(esito, open(f"fatti/{d}.json", "w")); perm = esito["link"]
             print(f"{d}: pubblicato {perm}")
         except Exception as e:
             print(f"{d}: non pubblicato, riprovo al prossimo giro. {e}"); errori += 1

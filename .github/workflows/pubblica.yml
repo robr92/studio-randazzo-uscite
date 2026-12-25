@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: "*/15 * * * *"
     - cron: "0 6 * * 1"   # lunedì: rinnovo del collegamento
+  push:
+    branches: [main]
+    paths: ["coda/**"]   # l'attività giornaliera ha aggiunto post: parte la veglia
   workflow_dispatch:
     inputs:
       modo:
@@ -12,22 +15,42 @@ on:
         options: [prova, pubblica, rinnova]
 permissions:
   contents: write
+  actions: write   # per rilanciare il giro successivo
 concurrency: pubblica
 jobs:
   pubblica:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 360
+    env:
+      MODO: ${{ github.event.inputs.modo || (github.event.schedule == '0 6 * * 1' && 'rinnova') || 'pubblica' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # sempre l'ultimo stato, così un post già uscito non riesce due volte
+      - name: Attendi l'orario del prossimo post
+        id: veglia
+        if: env.MODO == 'pubblica'
+        run: python3 veglia.py
       - name: Esegui
+        if: steps.veglia.outputs.azione != 'rilancia' && steps.veglia.outputs.azione != 'niente'
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_KEY: ${{ secrets.IG_KEY }}
-          MODO: ${{ github.event.inputs.modo || (github.event.schedule == '0 6 * * 1' && 'rinnova') || 'pubblica' }}
         run: python3 pubblica.py
       - name: Salva lo stato
+        if: always()
         run: |
           git config user.name "studio-randazzo-bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A fatti token.enc 2>/dev/null || true
-          git diff --cached --quiet || (git commit -m "Stato uscite" && git push)
+          git diff --cached --quiet || (git commit -m "Stato uscite" && git pull -q --rebase origin main && git push origin HEAD:main)
+      - name: Dopo un errore, riprova tra 15 minuti
+        if: failure() && env.MODO == 'pubblica'
+        run: sleep 900
+      - name: Rilancia la veglia se restano post
+        if: always() && env.MODO == 'pubblica' && steps.veglia.outputs.azione != 'niente'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 veglia.py resta | grep -q "altri=si" || exit 0
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/pubblica.yml/dispatches" -f ref=main -f "inputs[modo]=pubblica"
